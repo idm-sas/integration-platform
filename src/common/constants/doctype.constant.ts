@@ -19,3 +19,11 @@ export const TRANSFER_DOCTYPE_IDS = [
   2200042,  // ISK
   2200043,  // ISK
 ];
+
+export const SECONDARY_DOCTYPE_EXPOSE = [
+  1000002,  // FKN
+  1000003,  // FKT
+  1000042,  // FST
+  1000043,  // FSN
+  550296    // FLL
+];

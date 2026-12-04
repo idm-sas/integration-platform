@@ -364,6 +364,8 @@ export class SecondarySalesSyncService extends BaseSyncService {
             esmId: salesman!.id,
             issotrx: this.toBoolean(raw.IsSOTrx),
             c_doctype_id: raw.C_DocType_ID?.id ?? 0,
+            createdAt: new Date(raw.Created) || new Date(),
+            updatedAt: new Date(raw.Updated) || new Date(),
           };
 
           const existing = existingHeaderMap.get(invoiceNo);
@@ -646,6 +648,8 @@ export class SecondarySalesSyncService extends BaseSyncService {
 
         uom: line.C_UOM_ID?.identifier ?? '',
         description: line.Description ?? null,
+        createdAt: new Date(line.Created) || new Date(),
+        updatedAt: new Date(line.Updated) || new Date(),
       };
 
       // MATCH HEADER + PRODUCT + OCCURRENCE

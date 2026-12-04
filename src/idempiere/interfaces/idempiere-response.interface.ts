@@ -204,7 +204,10 @@ export interface IdempiereSecondarySalesRecord extends IdempiereRecord {
     Value: string;
   };
 
-  // Lookup esmId ke master salesman lokal
+  C_BPartner_Location_ID: {
+    id: number;
+    identifier: string;
+  };  // Lookup esmId ke master salesman lokal
   SalesRep_ID?: {
     id: number; // AD_User_ID
     C_BPartner_ID?: {
