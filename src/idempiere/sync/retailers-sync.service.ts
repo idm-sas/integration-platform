@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { IsNull, Not, Repository } from 'typeorm';
 import { IdempiereService } from '../idempiere.service';
 import { BaseSyncService } from './base-sync.service';
 import { SyncResult } from '../interfaces/sync-result.interface';
@@ -382,6 +382,7 @@ export class RetailersSyncService extends BaseSyncService {
               return this.retailerRepo.findOne({
                 where: {
                   idempiereId: retailerIdempiereId,
+                  arcode: Not(IsNull()),
                 },
                 order: { id: 'ASC' },
               });
