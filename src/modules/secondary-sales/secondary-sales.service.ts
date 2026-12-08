@@ -272,7 +272,8 @@ export class SecondarySalesService {
       // Retailer sesuai cabang normal / replacement.
       retailerErpId: retailer?.value ?? '',
       retailerName: retailer?.name ?? '',
-
+      createdAt: header.createdAt,
+      updatedAt: header.updatedAt,
       lines: lines.map((line) => this.toLineDto(line)),
     });
   }

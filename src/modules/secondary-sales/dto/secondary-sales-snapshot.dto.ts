@@ -107,6 +107,9 @@ export class SecondarySalesInvoiceDto {
   @ApiProperty({ example: 'NASA ELECTRIC' })
   retailerName!: string;
 
+  @ApiProperty() createdAt: Date;
+  @ApiProperty() updatedAt: Date;
+
   @ApiProperty({ type: () => [SecondarySalesLineDto] })
   lines!: SecondarySalesLineDto[];
 
