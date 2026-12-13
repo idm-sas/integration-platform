@@ -32,6 +32,9 @@ import {
   TRANSFER_DOCTYPE_IDS
 } from 'src/common/constants/doctype.constant';
 import { ALLOWED_BPARTNER_IDS } from 'src/common/constants/primary-invoices.constant';
+import {
+  IdempiereUserRecord, IdempiereUserRoleRecord, IdempiereRoleOrgAccessRecord,
+} from './interfaces/user.interface';
 /**
  * Pagination bounded by the largest matching ID at the start of each fetch.
  * Live reads, NOT a point-in-time database snapshot. Returned order is ID ASC.
@@ -1201,5 +1204,60 @@ export class IdempiereService {
       },
       100,
     );
+  }
+
+  async getAllUsers(): Promise<IdempiereUserRecord[]> {
+    return this.fetchAllPages<IdempiereUserRecord>(
+      '/api/v1/models/ad_user',
+      { '$orderby': 'Name asc' },
+      200,
+    );
+  }
+
+  async getUpdatedUsers(since: Date): Promise<IdempiereUserRecord[]> {
+    return this.fetchUpdatedSince<IdempiereUserRecord>(
+      '/api/v1/models/ad_user',
+      since,
+      {
+        '$orderby': 'Value asc',
+        '$filter': '(IsActive eq true or IsActive eq false)'
+      },
+    );
+  }
+
+  async getAllUserRoles(): Promise<IdempiereUserRoleRecord[]> {
+    return this.fetchAllPages<IdempiereUserRoleRecord>(
+      '/api/v1/models/ad_user_roles',
+      {
+        '$filter': 'IsActive eq true',
+        '$expand': 'AD_Role_ID',
+      },
+      500,
+    );
+  }
+
+  async getAllRoleOrgAccess(): Promise<IdempiereRoleOrgAccessRecord[]> {
+    return this.fetchAllPages<IdempiereRoleOrgAccessRecord>(
+      '/api/v1/models/ad_role_orgaccess',
+      { '$filter': 'IsActive eq true' },
+      500,
+    );
+  }
+  
+  async verifyUserCredentials(username: string, password: string): Promise<boolean> {
+    const baseUrl = this.configService.get<string>('idempiere.baseUrl');
+
+    try {
+      const res = await axios.post(
+        `${baseUrl}/api/v1/auth/tokens`,
+        { userName: username, password },
+        { timeout: 15000, headers: { 'Content-Type': 'application/json' } },
+      );
+      return res.status === 200 && !!res.data?.token;
+    } catch (err) {
+      const status = err?.response?.status;
+      if (status === 400 || status === 401 || status === 403) return false;
+      throw err;
+    }
   }
 }

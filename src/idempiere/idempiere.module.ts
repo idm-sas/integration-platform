@@ -27,6 +27,9 @@ import { StockTransfer } from 'src/database/entities/stock-transfer.entity';
 import { StockTransferLine } from 'src/database/entities/stock-transfer-line.entity';
 import { StockTransferSyncService } from './sync/stock-transfer-sync.service';
 import { PrimaryInvoicesSyncService } from './sync/primary-invoices-sync.service';
+import { UserSyncService } from './sync/user-sync.service';
+import { SasUserAccount } from 'src/database/entities/sas-user-account.entity';
+import { SasUserContext } from 'src/database/entities/sas-user-context.entity';
 
 @Module({
   imports: [
@@ -46,6 +49,8 @@ import { PrimaryInvoicesSyncService } from './sync/primary-invoices-sync.service
       StockAdjustmentLine,
       StockTransfer,
       StockTransferLine,
+      SasUserAccount, 
+      SasUserContext
     ]),
   ],
   controllers: [SyncController],
@@ -60,6 +65,7 @@ import { PrimaryInvoicesSyncService } from './sync/primary-invoices-sync.service
     StockAdjustmentSyncService,
     StockTransferSyncService,
     PrimaryInvoicesSyncService,
+    UserSyncService,
     SyncOrchestratorService,
   ],
   exports: [
@@ -72,6 +78,7 @@ import { PrimaryInvoicesSyncService } from './sync/primary-invoices-sync.service
     StockTransferSyncService,
     InventoryStockSyncService,
     PrimaryInvoicesSyncService,
+    UserSyncService,
     SyncOrchestratorService,
   ],
 })

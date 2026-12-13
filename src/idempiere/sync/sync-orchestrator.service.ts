@@ -10,6 +10,7 @@ import { SecondarySalesSyncService } from './secondary-sales-sync.service';
 import { StockAdjustmentSyncService } from './stock-adjustment-sync.service';
 import { StockTransferSyncService } from './stock-transfer-sync.service';
 import { PrimaryInvoicesSyncService } from './primary-invoices-sync.service';
+import { UserSyncService } from './user-sync.service';
 
 @Injectable()
 export class SyncOrchestratorService implements OnApplicationBootstrap {
@@ -32,6 +33,7 @@ export class SyncOrchestratorService implements OnApplicationBootstrap {
     private readonly stockAdjustmentSyncService: StockAdjustmentSyncService,
     private readonly stockTransferSyncService: StockTransferSyncService,
     private readonly primaryInvoicesSyncService: PrimaryInvoicesSyncService,
+    private readonly userSyncService: UserSyncService
   ) {}
 
   // ─── Bootstrap ───────────────────────────────────────────────────────────────
@@ -92,6 +94,10 @@ export class SyncOrchestratorService implements OnApplicationBootstrap {
     const results: SyncResult[] = [];
 
     try {
+      // Todo : Add sync service to orchestrator internal 
+      results.push(await this.userSyncService.syncUsers('full'));
+      
+      // Todo : Add sync service to orchestrator external
       results.push(await this.productSyncService.syncCategories('full'));
       results.push(await this.salesmanSyncService.syncSalesmen('full'));
       results.push(await this.warehouseSyncService.syncWarehouses('full'));
@@ -143,6 +149,10 @@ export class SyncOrchestratorService implements OnApplicationBootstrap {
     const results: SyncResult[] = [];
 
     try {
+      // Todo : Add sync service to orchestrator internal 
+      results.push(await this.userSyncService.syncUsers('incremental', since));
+
+      // Todo : Add sync service to orchestrator external
       results.push(await this.productSyncService.syncCategories('incremental', since));
       results.push(await this.salesmanSyncService.syncSalesmen('incremental', since));
       results.push(await this.warehouseSyncService.syncWarehouses('incremental', since));
