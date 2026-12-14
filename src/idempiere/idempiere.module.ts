@@ -30,6 +30,8 @@ import { PrimaryInvoicesSyncService } from './sync/primary-invoices-sync.service
 import { UserSyncService } from './sync/user-sync.service';
 import { SasUserAccount } from 'src/database/entities/sas-user-account.entity';
 import { SasUserContext } from 'src/database/entities/sas-user-context.entity';
+import { SasOrganization } from 'src/database/entities/sas-organizations.entity';
+import { OrganizationSyncService } from './sync/organization-sync.service';
 
 @Module({
   imports: [
@@ -50,7 +52,8 @@ import { SasUserContext } from 'src/database/entities/sas-user-context.entity';
       StockTransfer,
       StockTransferLine,
       SasUserAccount, 
-      SasUserContext
+      SasUserContext,
+      SasOrganization,
     ]),
   ],
   controllers: [SyncController],
@@ -66,6 +69,7 @@ import { SasUserContext } from 'src/database/entities/sas-user-context.entity';
     StockTransferSyncService,
     PrimaryInvoicesSyncService,
     UserSyncService,
+    OrganizationSyncService,
     SyncOrchestratorService,
   ],
   exports: [
@@ -79,6 +83,7 @@ import { SasUserContext } from 'src/database/entities/sas-user-context.entity';
     InventoryStockSyncService,
     PrimaryInvoicesSyncService,
     UserSyncService,
+    OrganizationSyncService,
     SyncOrchestratorService,
   ],
 })

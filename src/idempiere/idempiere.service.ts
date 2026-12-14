@@ -35,6 +35,7 @@ import { ALLOWED_BPARTNER_IDS } from 'src/common/constants/primary-invoices.cons
 import {
   IdempiereUserRecord, IdempiereUserRoleRecord, IdempiereRoleOrgAccessRecord,
 } from './interfaces/user.interface';
+import { IdempiereOrganizationRecord } from './interfaces/organization.interface';
 /**
  * Pagination bounded by the largest matching ID at the start of each fetch.
  * Live reads, NOT a point-in-time database snapshot. Returned order is ID ASC.
@@ -1259,5 +1260,24 @@ export class IdempiereService {
       if (status === 400 || status === 401 || status === 403) return false;
       throw err;
     }
+  }
+
+  async getAllOrganizations(): Promise<IdempiereOrganizationRecord[]> {
+    return this.fetchAllPages<IdempiereOrganizationRecord>(
+      '/api/v1/models/ad_org',
+      { '$orderby': 'Name asc' },
+      200,
+    );
+  }
+
+  async getUpdatedOrganizations(since: Date): Promise<IdempiereOrganizationRecord[]> {
+    return this.fetchUpdatedSince<IdempiereOrganizationRecord>(
+      '/api/v1/models/ad_org',
+      since,
+      {
+        '$orderby': 'Value asc',
+        '$filter': '(IsActive eq true or IsActive eq false)'
+      },
+    );
   }
 }

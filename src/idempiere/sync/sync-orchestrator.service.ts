@@ -11,6 +11,7 @@ import { StockAdjustmentSyncService } from './stock-adjustment-sync.service';
 import { StockTransferSyncService } from './stock-transfer-sync.service';
 import { PrimaryInvoicesSyncService } from './primary-invoices-sync.service';
 import { UserSyncService } from './user-sync.service';
+import { OrganizationSyncService } from './organization-sync.service';
 
 @Injectable()
 export class SyncOrchestratorService implements OnApplicationBootstrap {
@@ -32,6 +33,7 @@ export class SyncOrchestratorService implements OnApplicationBootstrap {
     private readonly secondarySalesSyncService: SecondarySalesSyncService,
     private readonly stockAdjustmentSyncService: StockAdjustmentSyncService,
     private readonly stockTransferSyncService: StockTransferSyncService,
+    private readonly organizationSyncService: OrganizationSyncService,
     private readonly primaryInvoicesSyncService: PrimaryInvoicesSyncService,
     private readonly userSyncService: UserSyncService
   ) {}
@@ -96,6 +98,7 @@ export class SyncOrchestratorService implements OnApplicationBootstrap {
     try {
       // Todo : Add sync service to orchestrator internal 
       results.push(await this.userSyncService.syncUsers('full'));
+      results.push(await this.organizationSyncService.syncOrganizations('full'));
       
       // Todo : Add sync service to orchestrator external
       results.push(await this.productSyncService.syncCategories('full'));
@@ -151,6 +154,7 @@ export class SyncOrchestratorService implements OnApplicationBootstrap {
     try {
       // Todo : Add sync service to orchestrator internal 
       results.push(await this.userSyncService.syncUsers('incremental', since));
+      results.push(await this.organizationSyncService.syncOrganizations('incremental', since));
 
       // Todo : Add sync service to orchestrator external
       results.push(await this.productSyncService.syncCategories('incremental', since));

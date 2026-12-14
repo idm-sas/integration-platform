@@ -29,6 +29,7 @@ import { StockTransfersModule } from './modules/stock-transfers/stock-transfers.
 import { PrimaryInvoicesModule } from './modules/primary-invoices/primary-invoices.module';
 import { internalAuthConfig } from './config/internal-auth.config';
 import { InternalAuthModule } from './modules/internal-auth/internal-auth.module';
+import { OrganizationModule } from './modules/internal/organization/organization.module';
 
 @Module({
   imports: [
@@ -55,6 +56,7 @@ import { InternalAuthModule } from './modules/internal-auth/internal-auth.module
     StockTransfersModule,
     PrimaryInvoicesModule,
     InternalAuthModule,
+    OrganizationModule,
   ],
   providers: [AuditLogMiddleware, InternalAuditLogMiddleware, RateLimitMiddleware],
 })
