@@ -416,31 +416,45 @@ export class InventorySnapshotService {
     const limit = query.limit || 20;
     const search = (query.search ?? '').trim().toLowerCase();
 
-    const cacheKey = `opname:products:${warehouseId}:${locatorId}:${page}:${limit}:${search || 'all'}`;
+    // Naikkan versi cache key (misal v2) agar data lama di Redis tidak ikut terambil
+    const cacheKey = `opname:products:v2:${warehouseId}:${locatorId}:${page}:${limit}:${search || 'all'}`;
     const cached = await this.redis.get(cacheKey);
     if (cached) {
       return JSON.parse(cached);
     }
 
+    const snapshotAggSubquery = this.productRepo.manager
+      .createQueryBuilder()
+      .select('snap.product_id', 'product_id')
+      .addSelect('COALESCE(TRIM_SCALE(SUM(snap.qty_on_hand)), 0)', 'qty_on_hand_sum')
+      .addSelect(
+        'COALESCE(TRIM_SCALE(SUM(snap.qty_on_hand_in_uom)), 0)',
+        'qty_on_hand_in_uom_sum',
+      )
+      .addSelect('MAX(snap.uom_name)', 'uom_name')
+      .addSelect('MAX(snap.snapshot_at)', 'snapshot_at')
+      .from(SasInventorySnapshot, 'snap')
+      .where('snap.warehouse_id = :warehouseId', { warehouseId })
+      .andWhere('snap.locator_id = :locatorId', { locatorId })
+      .groupBy('snap.product_id');
+
     const qb = this.productRepo
       .createQueryBuilder('product')
       .leftJoin(
-        SasInventorySnapshot,
-        'snapshot',
-        'snapshot.product_id = product.id AND snapshot.warehouse_id = :warehouseId AND snapshot.locator_id = :locatorId',
-        { warehouseId, locatorId },
+        `(${snapshotAggSubquery.getQuery()})`,
+        'snap_agg',
+        'snap_agg.product_id = product.id',
       )
+      .setParameters(snapshotAggSubquery.getParameters())
       .select([
         'product.id AS "productId"',
         'product.value AS "value"',
         'product.name AS "name"',
         'product.sku AS "sku"',
-        'snapshot.uom_name AS "uomName"',
-        'COALESCE(snapshot.qty_on_hand, 0)::text AS "qtyOnHand"',
-        'COALESCE(snapshot.qty_on_hand_in_uom, 0)::text AS "qtyOnHandInUom"',
-        'snapshot.batch_no AS "batchNo"',
-        'snapshot.date_material_policy AS "dateMaterialPolicy"',
-        'snapshot.snapshot_at AS "snapshotAt"',
+        'snap_agg.uom_name AS "uomName"',
+        'COALESCE(snap_agg.qty_on_hand_sum, 0)::text AS "qtyOnHand"',
+        'COALESCE(snap_agg.qty_on_hand_in_uom_sum, 0)::text AS "qtyOnHandInUom"',
+        'snap_agg.snapshot_at AS "snapshotAt"',
       ])
       .where('NOT (product.idempiere_id = :zeroId)', { zeroId: '0' });
 
