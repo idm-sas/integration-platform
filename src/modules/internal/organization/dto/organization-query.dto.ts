@@ -1,6 +1,7 @@
 import { IsOptional, IsString, IsBoolean, IsInt, Min, Max } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { toBoolean } from 'src/common/transformers/to-boolean.transformer';
 export class OrganizationQueryDto {
   @ApiPropertyOptional({ default: 1 })
   @IsOptional()
@@ -29,19 +30,19 @@ export class OrganizationQueryDto {
 
   @ApiPropertyOptional({ default: true })
   @IsOptional()
-  @Transform(({ value }) => value === 'true' || value === true)
+  @toBoolean()
   @IsBoolean()
   isActive?: boolean = true;
 
   @ApiPropertyOptional({ default: false })
   @IsOptional()
-  @Transform(({ value }) => value === 'false' || value === false)
+  @toBoolean()
   @IsBoolean()
   isSummary?: boolean = false;
 
   @ApiPropertyOptional({ default: false })
   @IsOptional()
-  @Transform(({ value }) => value === 'false' || value === false)
+  @toBoolean()
   @IsBoolean()
   isOrgTrxDim?: boolean = false;
 }
