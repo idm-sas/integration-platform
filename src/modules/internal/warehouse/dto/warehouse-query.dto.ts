@@ -1,7 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { IsBoolean, IsInt, IsOptional, IsString, IsUUID, Min } from 'class-validator';
-import { truncate } from 'node:fs';
+import { toBoolean } from 'src/common/transformers/to-boolean.transformer';
 
 export class WarehouseQueryDto {
   @ApiPropertyOptional({ default: 1 })
@@ -35,19 +35,19 @@ export class WarehouseQueryDto {
 
   @ApiPropertyOptional({ default: true })
   @IsOptional()
-  @Transform(({ value }) => value === 'true' || value === true)
+  @toBoolean()
   @IsBoolean()
   isActive?: boolean = true;
 
   @ApiPropertyOptional({ default: false })
   @IsOptional()
-  @Transform(({ value }) => value === 'false' || value === false)
+  @toBoolean()
   @IsBoolean()
   isInTransit?: boolean = false;
 
-  @ApiPropertyOptional({ default: false })
+  @ApiPropertyOptional({ default: true })
   @IsOptional()
-  @Transform(({ value }) => value === 'false' || value === false)
+  @toBoolean()
   @IsBoolean()
-  isDisallowNegativeInv?: boolean = false;
+  isDisallowNegativeInv?: boolean = true;
 }

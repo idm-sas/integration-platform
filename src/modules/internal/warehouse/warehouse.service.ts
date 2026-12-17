@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, SelectQueryBuilder } from 'typeorm';
 import { SasWarehouse } from '../../../database/entities/sas-warehouse.entity';
@@ -9,6 +9,7 @@ import { LocatorItemDto, WarehouseResponseDto } from './dto/warehouse-response.d
 
 @Injectable()
 export class WarehouseService {
+  private readonly logger = new Logger(WarehouseService.name);
   constructor(
     @InjectRepository(SasWarehouse)
     private warehouseRepo: Repository<SasWarehouse>,
@@ -84,35 +85,35 @@ export class WarehouseService {
       });
     }
 
-    // if (query.value?.trim()) {
-    //   qb.andWhere('warehouse.value ILIKE :value', {
-    //     value: `%${query.value.trim()}%`,
-    //   });
-    // }
+    if (query.value?.trim()) {
+      qb.andWhere('warehouse.value ILIKE :value', {
+        value: `%${query.value.trim()}%`,
+      });
+    }
 
-    // if (query.name?.trim()) {
-    //   qb.andWhere('warehouse.name ILIKE :name', {
-    //     name: `%${query.name.trim()}%`,
-    //   });
-    // }
+    if (query.name?.trim()) {
+      qb.andWhere('warehouse.name ILIKE :name', {
+        name: `%${query.name.trim()}%`,
+      });
+    }
 
-    // if (typeof query.isActive === 'boolean') {
-    //   qb.andWhere('warehouse.isActive = :isActive', {
-    //     isActive: query.isActive,
-    //   });
-    // }
+    if (typeof query.isActive === 'boolean') {
+      qb.andWhere('warehouse.isActive = :isActive', {
+        isActive: query.isActive,
+      });
+    }
 
-    // if (typeof query.isInTransit === 'boolean') {
-    //   qb.andWhere('warehouse.isInTransit = :isInTransit', {
-    //     isInTransit: query.isInTransit,
-    //   });
-    // }
+    if (typeof query.isInTransit === 'boolean') {
+      qb.andWhere('warehouse.isInTransit = :isInTransit', {
+        isInTransit: query.isInTransit,
+      });
+    }
 
-    // if (typeof query.isDisallowNegativeInv === 'boolean') {
-    //   qb.andWhere('warehouse.isDisallowNegativeInv = :isDisallowNegativeInv', {
-    //     isDisallowNegativeInv: query.isDisallowNegativeInv,
-    //   });
-    // }
+    if (typeof query.isDisallowNegativeInv === 'boolean') {
+      qb.andWhere('warehouse.isDisallowNegativeInv = :isDisallowNegativeInv', {
+        isDisallowNegativeInv: query.isDisallowNegativeInv,
+      });
+    }
   }
 
   private toLocatorDto(loc: SasLocator): LocatorItemDto {
