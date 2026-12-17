@@ -30,6 +30,7 @@ import { PrimaryInvoicesModule } from './modules/primary-invoices/primary-invoic
 import { internalAuthConfig } from './config/internal-auth.config';
 import { InternalAuthModule } from './modules/internal-auth/internal-auth.module';
 import { OrganizationModule } from './modules/internal/organization/organization.module';
+import { WarehouseModule } from './modules/internal/warehouse/warehouse.module';
 
 @Module({
   imports: [
@@ -57,6 +58,7 @@ import { OrganizationModule } from './modules/internal/organization/organization
     PrimaryInvoicesModule,
     InternalAuthModule,
     OrganizationModule,
+    WarehouseModule,
   ],
   providers: [AuditLogMiddleware, InternalAuditLogMiddleware, RateLimitMiddleware],
 })

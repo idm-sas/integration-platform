@@ -18,6 +18,7 @@ import { StockTransfersModule } from './modules/stock-transfers/stock-transfers.
 import { PrimaryInvoicesModule } from './modules/primary-invoices/primary-invoices.module';
 import { InternalAuthModule } from './modules/internal-auth/internal-auth.module';
 import { OrganizationModule } from './modules/internal/organization/organization.module';
+import { WarehouseModule } from './modules/internal/warehouse/warehouse.module';
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
@@ -26,7 +27,7 @@ async function bootstrap() {
     AuthModule, ProductModule, SalesmanModule, RetailerModule, InventoryModule,
     SecondarySalesModule, StockAdjustmentsModule, StockTransfersModule, PrimaryInvoicesModule,
   ];
-  const INTERNAL_MODULES = [InternalAuthModule, OrganizationModule];
+  const INTERNAL_MODULES = [InternalAuthModule, OrganizationModule, WarehouseModule];
 
   const app = await NestFactory.create(AppModule, {
     bufferLogs: true,
