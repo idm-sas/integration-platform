@@ -909,6 +909,28 @@ export class IdempiereService {
     return records;
   }
 
+  // ─── Storage On Hand (Opname per Locator) ────────────────────────────────────
+  async getStorageOnHandByLocatorId(
+    locatorIdempiereId: number,
+  ): Promise<IdempiereStorageOnHandRecord[]> {
+    if (
+      !Number.isSafeInteger(locatorIdempiereId) ||
+      locatorIdempiereId <= 0
+    ) {
+      throw new Error('Locator ID iDempiere tidak valid.');
+    }
+
+    return this.fetchAllPages<IdempiereStorageOnHandRecord>(
+      '/api/v1/models/m_storageonhand',
+      {
+        '$filter': `M_Locator_ID eq ${locatorIdempiereId}`,
+        '$orderby':
+          'M_Product_ID asc,M_AttributeSetInstance_ID asc,DateMaterialPolicy asc',
+      },
+      100,
+    );
+  }
+
   async getAllSecondarySales(
     dateFrom: string,
     dateTo: string,

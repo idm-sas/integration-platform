@@ -33,6 +33,7 @@ import { OrganizationModule } from './modules/internal/organization/organization
 import { WarehouseModule } from './modules/internal/warehouse/warehouse.module';
 import { SasProductCategoryModule } from './modules/internal/product-category/product-category.module';
 import { SasProductModule } from './modules/internal/product/product.module';
+import { InventorySnapshotModule } from './modules/internal/inventory-snapshot/inventory-snapshot.module';
 
 @Module({
   imports: [
@@ -62,7 +63,8 @@ import { SasProductModule } from './modules/internal/product/product.module';
     OrganizationModule,
     WarehouseModule,
     SasProductCategoryModule,
-    SasProductModule
+    SasProductModule,
+    InventorySnapshotModule,
   ],
   providers: [AuditLogMiddleware, InternalAuditLogMiddleware, RateLimitMiddleware],
 })
