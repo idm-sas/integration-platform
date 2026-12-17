@@ -8,7 +8,7 @@ import {
 } from './dto/warehouse-response.dto';
 
 @ApiTags('Warehouses')
-@Controller('warehouses')
+@Controller('internal/warehouses')
 export class WarehouseController {
   constructor(private readonly warehouseService: WarehouseService) {}
 
