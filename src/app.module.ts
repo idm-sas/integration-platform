@@ -31,6 +31,8 @@ import { internalAuthConfig } from './config/internal-auth.config';
 import { InternalAuthModule } from './modules/internal-auth/internal-auth.module';
 import { OrganizationModule } from './modules/internal/organization/organization.module';
 import { WarehouseModule } from './modules/internal/warehouse/warehouse.module';
+import { SasProductCategoryModule } from './modules/internal/product-category/product-category.module';
+import { SasProductModule } from './modules/internal/product/product.module';
 
 @Module({
   imports: [
@@ -59,6 +61,8 @@ import { WarehouseModule } from './modules/internal/warehouse/warehouse.module';
     InternalAuthModule,
     OrganizationModule,
     WarehouseModule,
+    SasProductCategoryModule,
+    SasProductModule
   ],
   providers: [AuditLogMiddleware, InternalAuditLogMiddleware, RateLimitMiddleware],
 })

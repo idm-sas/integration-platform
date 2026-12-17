@@ -13,6 +13,7 @@ import { PrimaryInvoicesSyncService } from './primary-invoices-sync.service';
 import { UserSyncService } from './user-sync.service';
 import { OrganizationSyncService } from './organization-sync.service';
 import { WarehouseLocatorSyncService } from './warehouse-locator-sync.service';
+import { ProductCategoriesSyncService } from './product-categories-sync.service';
 
 @Injectable()
 export class SyncOrchestratorService implements OnApplicationBootstrap {
@@ -37,6 +38,7 @@ export class SyncOrchestratorService implements OnApplicationBootstrap {
     private readonly primaryInvoicesSyncService: PrimaryInvoicesSyncService,
     private readonly userSyncService: UserSyncService,
     private readonly organizationSyncService: OrganizationSyncService,
+    private readonly productCategoriesSyncService: ProductCategoriesSyncService,
     private readonly warehouseLocatorSyncService: WarehouseLocatorSyncService,
   ) {}
 
@@ -103,6 +105,8 @@ export class SyncOrchestratorService implements OnApplicationBootstrap {
       results.push(await this.organizationSyncService.syncOrganizations('full'));
       results.push(await this.warehouseLocatorSyncService.syncWarehouses('full'));
       results.push(await this.warehouseLocatorSyncService.syncLocators('full'));
+      results.push(await this.productCategoriesSyncService.syncCategories('full'));
+      results.push(await this.productCategoriesSyncService.syncProducts('full'));
       
       // Todo : Add sync service to orchestrator external
       results.push(await this.productSyncService.syncCategories('full'));
@@ -161,6 +165,8 @@ export class SyncOrchestratorService implements OnApplicationBootstrap {
       results.push(await this.organizationSyncService.syncOrganizations('incremental', since));
       results.push(await this.warehouseLocatorSyncService.syncWarehouses('incremental', since));
       results.push(await this.warehouseLocatorSyncService.syncLocators('incremental', since));
+      results.push(await this.productCategoriesSyncService.syncCategories('incremental', since));
+      results.push(await this.productCategoriesSyncService.syncProducts('incremental', since));
 
       // Todo : Add sync service to orchestrator external
       results.push(await this.productSyncService.syncCategories('incremental', since));

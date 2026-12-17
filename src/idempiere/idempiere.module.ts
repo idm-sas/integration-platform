@@ -35,6 +35,9 @@ import { OrganizationSyncService } from './sync/organization-sync.service';
 import { SasWarehouse } from 'src/database/entities/sas-warehouse.entity';
 import { SasLocator } from 'src/database/entities/sas-locator.entity';
 import { WarehouseLocatorSyncService } from './sync/warehouse-locator-sync.service';
+import { SasProductCategory } from 'src/database/entities/sas-product-category.entity';
+import { SasProduct } from 'src/database/entities/sas-product.entity';
+import { ProductCategoriesSyncService } from './sync/product-categories-sync.service';
 
 @Module({
   imports: [
@@ -59,6 +62,8 @@ import { WarehouseLocatorSyncService } from './sync/warehouse-locator-sync.servi
       SasOrganization,
       SasWarehouse,
       SasLocator,
+      SasProductCategory,
+      SasProduct,
     ]),
   ],
   controllers: [SyncController],
@@ -76,6 +81,7 @@ import { WarehouseLocatorSyncService } from './sync/warehouse-locator-sync.servi
     UserSyncService,
     OrganizationSyncService,
     WarehouseLocatorSyncService,
+    ProductCategoriesSyncService,
     SyncOrchestratorService,
   ],
   exports: [
@@ -91,6 +97,7 @@ import { WarehouseLocatorSyncService } from './sync/warehouse-locator-sync.servi
     UserSyncService,
     OrganizationSyncService,
     WarehouseLocatorSyncService,
+    ProductCategoriesSyncService,
     SyncOrchestratorService,
   ],
 })
