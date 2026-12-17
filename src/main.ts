@@ -81,7 +81,13 @@ async function bootstrap() {
       'docs',
       app,
       SwaggerModule.createDocument(app, externalConfig, { include: EXTERNAL_MODULES }),
-      { swaggerOptions: { persistAuthorization: true }, customSiteTitle: 'API Docs' },
+      {
+        swaggerOptions: {
+          defaultModelsExpandDepth: -1,
+          persistAuthorization: true,
+        },
+        customSiteTitle: 'API Docs',
+      }
     );
 
     // ── Internal (aplikasi internal perusahaan) ──────────────────────
@@ -104,7 +110,13 @@ async function bootstrap() {
       'docs-internal',
       app,
       SwaggerModule.createDocument(app, internalConfig, { include: INTERNAL_MODULES }),
-      { swaggerOptions: { persistAuthorization: true }, customSiteTitle: 'Internal API Docs' },
+      {
+        swaggerOptions: {
+          defaultModelsExpandDepth: -1,
+          persistAuthorization: true,
+        },
+        customSiteTitle: 'Internal API Docs',
+      }
     );
 
     logger.log(`Swagger external: http://localhost:${config.get('app.port')}/docs`);
