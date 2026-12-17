@@ -97,7 +97,7 @@ export class WarehouseService {
     }
 
     if (typeof query.isActive === 'boolean') {
-      qb.andWhere('warehouse.isActive = :isAct`ive', {
+      qb.andWhere('warehouse.isActive = :isActive', {
         isActive: query.isActive,
       });
     }
