@@ -27,7 +27,7 @@ import {
   SubmitStockOpnameResponseDto,
 } from './dto/stock-opname-response.dto';
 
-@ApiTags('Internal - Stock Opname')
+@ApiTags('Stock Opname')
 @ApiBearerAuth()
 @Controller('internal/stock-opname')
 export class StockOpnameController {
