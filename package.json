@@ -1,7 +1,7 @@
 {
   "name": "idempiere-middleware",
   "version": "1.0.0",
-  "description": "Middleware & MiddleDB: iDempiere \u2194 Third Party Integration",
+  "description": "Middleware & MiddleDB: iDempiere ↔ Third Party Integration",
   "author": "",
   "private": true,
   "license": "UNLICENSED",
@@ -20,6 +20,7 @@
     "lint": "eslint \"{src,apps,libs,test}/**/*.ts\""
   },
   "dependencies": {
+    "@nestjs/bullmq": "^12.0.2",
     "@nestjs/common": "^12.2.0",
     "@nestjs/config": "^12.0.1",
     "@nestjs/core": "^12.2.0",
@@ -33,6 +34,7 @@
     "@nestjs/typeorm": "^12.0.2",
     "axios": "^1.20.0",
     "bcrypt": "^6.0.0",
+    "bullmq": "^6.9.0",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.0",
     "compression": "^1.8.2",

@@ -931,6 +931,58 @@ export class IdempiereService {
     );
   }
 
+  // ─── Storage On Hand (Opname per Locator + Batch Product IDs) ───────────────
+  async getStorageOnHandByLocatorAndProductIds(
+    locatorIdempiereId: number,
+    productIdempiereIds: number[],
+    chunkSize = 25,
+  ): Promise<IdempiereStorageOnHandRecord[]> {
+    if (
+      !Number.isSafeInteger(locatorIdempiereId) ||
+      locatorIdempiereId <= 0
+    ) {
+      throw new Error('Locator ID iDempiere tidak valid.');
+    }
+
+    const uniqueProductIds = [...new Set(productIdempiereIds)].filter(
+      (id) => Number.isSafeInteger(id) && id > 0,
+    );
+    if (uniqueProductIds.length === 0) {
+      return [];
+    }
+
+    const safeChunkSize =
+      Number.isSafeInteger(chunkSize) && chunkSize > 0
+        ? Math.min(chunkSize, 50)
+        : 25;
+
+    const allRecords: IdempiereStorageOnHandRecord[] = [];
+
+    for (let i = 0; i < uniqueProductIds.length; i += safeChunkSize) {
+      const chunk = uniqueProductIds.slice(i, i + safeChunkSize);
+      const productFilter = chunk
+        .map((id) => `M_Product_ID eq ${id}`)
+        .join(' or ');
+
+      const rows = await this.fetchAllPages<IdempiereStorageOnHandRecord>(
+        '/api/v1/models/m_storageonhand',
+        {
+          '$filter': [
+            `M_Locator_ID eq ${locatorIdempiereId}`,
+            `(${productFilter})`,
+          ].join(' and '),
+          '$orderby':
+            'M_Product_ID asc,M_AttributeSetInstance_ID asc,DateMaterialPolicy asc',
+        },
+        100,
+      );
+
+      allRecords.push(...rows);
+    }
+
+    return allRecords;
+  }
+
   async getAllSecondarySales(
     dateFrom: string,
     dateTo: string,

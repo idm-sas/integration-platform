@@ -1,7 +1,7 @@
 import {
   Module, MiddlewareConsumer, NestModule, RequestMethod,
 } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
@@ -34,6 +34,8 @@ import { WarehouseModule } from './modules/internal/warehouse/warehouse.module';
 import { SasProductCategoryModule } from './modules/internal/product-category/product-category.module';
 import { SasProductModule } from './modules/internal/product/product.module';
 import { InventorySnapshotModule } from './modules/internal/inventory-snapshot/inventory-snapshot.module';
+import { StockOpnameModule } from './modules/internal/stock-opname/stock-opname.module';
+import { BullModule } from '@nestjs/bullmq';
 
 @Module({
   imports: [
@@ -43,6 +45,29 @@ import { InventorySnapshotModule } from './modules/internal/inventory-snapshot/i
     }),
     ScheduleModule.forRoot(),
     DatabaseModule,
+    BullModule.forRootAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => {
+        const redisPassword =
+          (config.get<string>('redis.password') ??
+            config.get<string>('REDIS_PASSWORD')) ||
+          undefined;
+
+        return {
+          connection: {
+            host:
+              config.get<string>('redis.host') ??
+              config.get<string>('REDIS_HOST', 'localhost'),
+            port: Number(
+              config.get<number>('redis.port') ??
+                config.get<number>('REDIS_PORT', 6379),
+            ),
+            password: redisPassword,
+          },
+        };
+      },
+    }),
 
     // Entity untuk middleware: eksternal (api_audit_logs) dan internal (sas.audit_log)
     TypeOrmModule.forFeature([ApiAuditLog, Principal, SasAuditLog]),
@@ -65,6 +90,7 @@ import { InventorySnapshotModule } from './modules/internal/inventory-snapshot/i
     SasProductCategoryModule,
     SasProductModule,
     InventorySnapshotModule,
+    StockOpnameModule,
   ],
   providers: [AuditLogMiddleware, InternalAuditLogMiddleware, RateLimitMiddleware],
 })
