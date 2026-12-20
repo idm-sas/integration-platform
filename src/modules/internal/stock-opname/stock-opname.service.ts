@@ -34,6 +34,7 @@ import {
   RecheckOpnameJobPayload,
   STOCK_OPNAME_QUEUE,
 } from './stock-opname.queue';
+import { StockOpnameQueryDto } from './dto/stock-opname-query.dto';
 
 export const REDIS_CLIENT = Symbol('REDIS_CLIENT');
 
@@ -331,6 +332,212 @@ export class StockOpnameService {
         opnameHeaderId: conflict.id,
       });
     }
+  }
+
+
+  async getAllOpname(query: StockOpnameQueryDto) {
+    const page = Math.max(1, Number(query.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
+    const skip = (page - 1) * limit;
+
+    const includeLines = query.includeLines ?? true;
+
+    // ============================================================
+    // 1. HEADER QUERY + FILTER
+    // ============================================================
+
+    const qb = this.headerRepo
+      .createQueryBuilder('header')
+      .select([
+        'header.id',
+        'header.documentNo',
+        'header.opnameDate',
+        'header.docStatus',
+        'header.organizationId',
+        'header.warehouseId',
+        'header.locatorId',
+        'header.firstSync',
+        'header.lastSync',
+        'header.hasStockDrift',
+        'header.recheckedAt',
+        'header.createdAt',
+        'header.updatedAt',
+      ]);
+
+    if (query.organizationId) {
+      qb.andWhere('header.organizationId = :organizationId', {
+        organizationId: query.organizationId,
+      });
+    }
+
+    if (query.warehouseId) {
+      qb.andWhere('header.warehouseId = :warehouseId', {
+        warehouseId: query.warehouseId,
+      });
+    }
+
+    if (query.locatorId) {
+      qb.andWhere('header.locatorId = :locatorId', {
+        locatorId: query.locatorId,
+      });
+    }
+
+    if (query.docStatus) {
+      qb.andWhere('header.docStatus = :docStatus', {
+        docStatus: query.docStatus,
+      });
+    }
+
+    if (query.documentNo?.trim()) {
+      qb.andWhere('header.documentNo ILIKE :documentNo', {
+        documentNo: `%${query.documentNo.trim()}%`,
+      });
+    }
+
+    if (query.hasStockDrift !== undefined) {
+      qb.andWhere('header.hasStockDrift = :hasStockDrift', {
+        hasStockDrift: query.hasStockDrift,
+      });
+    }
+
+    // ============================================================
+    // 2. PAGINATION
+    // ============================================================
+
+    qb.orderBy('header.opnameDate', 'DESC')
+      .addOrderBy('header.createdAt', 'DESC')
+      .skip(skip)
+      .take(limit);
+
+    const [headers, total] = await qb.getManyAndCount();
+
+    if (headers.length === 0) {
+      return {
+        message: 'Stock opname documents fetched successfully',
+        data: [],
+        meta: {
+          page,
+          limit,
+          total,
+          totalPages: Math.ceil(total / limit),
+          hasNextPage: false,
+          hasPreviousPage: page > 1,
+        },
+      };
+    }
+
+    const headerIds = headers.map((header) => header.id);
+
+    // ============================================================
+    // 3. GET SUMMARY PER HEADER
+    // ============================================================
+
+    const summaryRows = await this.lineRepo
+      .createQueryBuilder('line')
+      .select('line.opnameHeaderId', 'headerId')
+      .addSelect('COUNT(line.id)', 'totalLines')
+      .addSelect(
+        `COUNT(*) FILTER (
+          WHERE COALESCE(line.stockDrift, 0) <> 0
+        )`,
+        'driftedLines',
+      )
+      .addSelect(
+        'COALESCE(SUM(line.stockVariance), 0)',
+        'totalVariance',
+      )
+      .addSelect(
+        `COALESCE(
+          SUM(
+            COALESCE(line.finalVariance, line.stockVariance)
+          ), 0
+        )`,
+        'totalFinalVariance',
+      )
+      .where('line.opnameHeaderId IN (:...headerIds)', {
+        headerIds,
+      })
+      .groupBy('line.opnameHeaderId')
+      .getRawMany<{
+        headerId: string;
+        totalLines: string;
+        driftedLines: string;
+        totalVariance: string;
+        totalFinalVariance: string;
+      }>();
+
+    const summaryMap = new Map(
+      summaryRows.map((row) => [
+        row.headerId,
+        {
+          totalLines: Number(row.totalLines),
+          driftedLines: Number(row.driftedLines),
+          totalVariance: Number(row.totalVariance),
+          totalFinalVariance: Number(row.totalFinalVariance),
+        },
+      ]),
+    );
+
+    // ============================================================
+    // 4. GET ALL LINES (BATCH, NO N+1)
+    // ============================================================
+
+    const linesMap = new Map<string, SasOpnameLine[]>();
+
+    if (includeLines) {
+      const lines = await this.lineRepo.find({
+        where: headerIds.map((headerId) => ({
+          opnameHeaderId: headerId,
+        })),
+        order: {
+          createdAt: 'ASC',
+        },
+      });
+
+      for (const line of lines) {
+        const existing = linesMap.get(line.opnameHeaderId) ?? [];
+        existing.push(line);
+        linesMap.set(line.opnameHeaderId, existing);
+      }
+    }
+
+    // ============================================================
+    // 5. RESPONSE MAPPING
+    // ============================================================
+
+    const data = headers.map((header) => {
+      const summary = summaryMap.get(header.id) ?? {
+        totalLines: 0,
+        driftedLines: 0,
+        totalVariance: 0,
+        totalFinalVariance: 0,
+      };
+
+      return {
+        ...this.toHeaderItemDto(header),
+
+        summary,
+
+        ...(includeLines
+          ? {
+              lines: (linesMap.get(header.id) ?? []).map((line) =>
+                this.toLineItemDto(line),
+              ),
+            }
+          : {}),
+      };
+    });
+
+    return {
+      message: 'Stock opname documents fetched successfully',
+      data,
+      meta: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+      },
+    };
   }
 
   // ============================================================

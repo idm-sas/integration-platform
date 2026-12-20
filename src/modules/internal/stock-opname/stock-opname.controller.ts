@@ -6,6 +6,7 @@ import {
   ParseUUIDPipe,
   Post,
   UseGuards,
+  Query
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -34,6 +35,7 @@ import {
   StockOpnameDetailResponseDto,
   SubmitStockOpnameResponseDto,
 } from './dto/stock-opname-response.dto';
+import { StockOpnameQueryDto } from './dto/stock-opname-query.dto';
 
 @ApiTags('Stock Opname')
 @ApiBearerAuth()
@@ -42,6 +44,19 @@ import {
 export class StockOpnameController {
   constructor(private readonly stockOpnameService: StockOpnameService) {}
 
+  @Get()
+  @ApiOperation({
+    summary:
+      'Ambil semua dokumen stock opname',
+  })
+  @ApiOkResponse({
+    description: 'Daftar dokumen stock opname berhasil diambil',
+  })
+  @ApiUnauthorizedResponse({ description: 'Token tidak valid atau sesi berakhir' })
+  getAllOpname(@Query() query: StockOpnameQueryDto) {
+    return this.stockOpnameService.getAllOpname(query);
+  }
+  
   @Post()
   @ApiOperation({
     summary:
