@@ -12,11 +12,11 @@ export class RecheckStockOpnameDto {
   opnameHeaderId!: string;
 
   @ApiPropertyOptional({
-    example: 12,
-    description: 'ID user internal yang memicu recheck stok',
+    format: 'uuid',
+    example: '550e8400-e29b-41d4-a716-446655440000',
+    description: 'UUID user internal yang memicu recheck stok',
   })
   @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  userId?: number;
+  @IsUUID()
+  userId?: string;
 }

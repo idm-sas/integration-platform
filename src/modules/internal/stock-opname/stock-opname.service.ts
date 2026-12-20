@@ -3,16 +3,19 @@ import { InjectQueue } from '@nestjs/bullmq';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Inject,
   Injectable,
   Logger,
   NotFoundException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Queue } from 'bullmq';
 import type Redis from 'ioredis';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
 
+import { InternalJwtPayload } from '../../internal-auth/internal-auth.service';
 import { SubmitStockOpnameLinesDto } from './dto/submit-stock-opname-lines.dto';
 import {
   OPNAME_DOC_STATUS,
@@ -24,6 +27,7 @@ import {
   SasOpnameLine,
 } from '../../../database/entities/sas-opname-line.entity';
 import { SasInventorySnapshot } from '../../../database/entities/sas-inventory-snapshot.entity';
+import { SasUserAccount } from '../../../database/entities/sas-user-account.entity';
 import { IdempiereService } from '../../../idempiere/idempiere.service';
 import {
   RECHECK_OPNAME_JOB,
@@ -75,6 +79,8 @@ export class StockOpnameService {
     private readonly headerRepo: Repository<SasOpnameHeader>,
     @InjectRepository(SasOpnameLine)
     private readonly lineRepo: Repository<SasOpnameLine>,
+    @InjectRepository(SasUserAccount)
+    private readonly userRepo: Repository<SasUserAccount>,
     @Inject(REDIS_CLIENT)
     private readonly redis: Redis,
     @InjectQueue(STOCK_OPNAME_QUEUE)
@@ -83,13 +89,55 @@ export class StockOpnameService {
   ) {}
 
   // ============================================================
+  // ACTOR USER RESOLUTION (UUID TOKEN -> SasUserAccount -> INT ID)
+  // ============================================================
+
+  private async resolveActorUserId(
+    authUser: InternalJwtPayload | undefined,
+    payloadUserId?: string,
+  ): Promise<number | null> {
+    const tokenUuid = authUser?.sub?.trim();
+
+    if (tokenUuid && payloadUserId && tokenUuid !== payloadUserId.trim()) {
+      throw new ForbiddenException(
+        'Payload userId does not match logged-in user UUID',
+      );
+    }
+
+    const targetUuid = tokenUuid || payloadUserId?.trim();
+    if (!targetUuid) {
+      return null;
+    }
+
+    const userAccount = await this.userRepo.findOne({
+      where: { id: targetUuid },
+    });
+
+    if (!userAccount || !userAccount.isActive) {
+      throw new UnauthorizedException(
+        'User account not found or inactive for login token',
+      );
+    }
+
+    const parsedId = Number(userAccount.idempiereId);
+    if (!Number.isSafeInteger(parsedId) || parsedId <= 0) {
+      this.logger.warn(
+        `Invalid idempiereId (${userAccount.idempiereId}) for user ${userAccount.id}`,
+      );
+      return null;
+    }
+
+    return parsedId;
+  }
+
+  // ============================================================
   // RESPONSE MAPPERS (CONSISTENT WITH WAREHOUSE SERVICE)
   // ============================================================
 
   private toHeaderItemDto(header: SasOpnameHeader) {
     return {
       id: header.id,
-      documentNo: header.documentNo,
+      documentNo: header.documentNo?.trim() ?? null,
       opnameDate: header.opnameDate,
       docStatus: header.docStatus.trim(),
       warehouseId: header.warehouseId,
@@ -121,8 +169,8 @@ export class StockOpnameService {
           : Number(line.reconciledStockRef),
       finalVariance:
         line.finalVariance === null ? null : Number(line.finalVariance),
-      statusLine: line.statusLine,
-      recheckStatus: line.recheckStatus,
+      statusLine: line.statusLine.trim(),
+      recheckStatus: line.recheckStatus.trim(),
       recheckedAt: line.recheckedAt,
       reconcileNote: line.reconcileNote ?? null,
       createdAt: line.createdAt,
@@ -143,6 +191,7 @@ export class StockOpnameService {
   }
 
   private async releaseRedisLock(lockKey: string, token: string): Promise<void> {
+    if (!lockKey || !token) return;
     await this.redis
       .eval(
         `
@@ -255,6 +304,34 @@ export class StockOpnameService {
     }
   }
 
+  private isUniqueViolation(error: unknown): boolean {
+    const err = error as { code?: string; driverError?: { code?: string } };
+    return err?.code === '23505' || err?.driverError?.code === '23505';
+  }
+
+  private async assertDocumentNoAvailable(
+    manager: EntityManager,
+    requestedDocNo: string,
+    excludeHeaderId?: string,
+  ): Promise<void> {
+    const qb = manager
+      .createQueryBuilder(SasOpnameHeader, 'h')
+      .where('h.documentno = :docNo', { docNo: requestedDocNo });
+
+    if (excludeHeaderId) {
+      qb.andWhere('h.id != :excludeId', { excludeId: excludeHeaderId });
+    }
+
+    const conflict = await qb.getOne();
+    if (conflict) {
+      throw new ConflictException({
+        code: 'DOCUMENT_NO_ALREADY_EXISTS',
+        message: `Stock opname documentNo ${requestedDocNo} already exists`,
+        opnameHeaderId: conflict.id,
+      });
+    }
+  }
+
   // ============================================================
   // GET DETAIL
   // ============================================================
@@ -299,7 +376,9 @@ export class StockOpnameService {
   async submitOpnameLines(
     headerId: string | undefined,
     dto: SubmitStockOpnameLinesDto,
+    authUser?: InternalJwtPayload,
   ) {
+    const actorUserId = await this.resolveActorUserId(authUser, dto.userId);
     const resolvedHeaderId = headerId?.trim() || dto.opnameHeaderId?.trim();
 
     if (!dto.lines || dto.lines.length === 0) {
@@ -415,6 +494,7 @@ export class StockOpnameService {
       const productIds = Array.from(dedupedLines.keys());
       const warehouseId = header?.warehouseId ?? dto.warehouseId!;
       const locatorId = header?.locatorId ?? dto.locatorId!;
+      const requestedDocNo = dto.documentNo?.trim();
 
       const snapshotRows = await this.dataSource
         .createQueryBuilder()
@@ -441,7 +521,6 @@ export class StockOpnameService {
       }
 
       const now = new Date();
-      const userId = dto.userId ?? null;
       let finalHeaderId = resolvedHeaderId ?? '';
 
       const savedLines = await this.dataSource.transaction(async (manager) => {
@@ -458,31 +537,55 @@ export class StockOpnameService {
             );
           }
           this.assertDocumentEditable(locked);
+
+          if (requestedDocNo && locked.documentNo?.trim() !== requestedDocNo) {
+            await this.assertDocumentNoAvailable(
+              manager,
+              requestedDocNo,
+              locked.id,
+            );
+            locked.documentNo = requestedDocNo;
+          }
+
           activeHeader = locked;
         } else {
+          if (requestedDocNo) {
+            await this.assertDocumentNoAvailable(manager, requestedDocNo);
+          }
+
           const docNo =
-            dto.documentNo?.trim() ||
+            requestedDocNo ||
             `OPN-${now.toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(
               1000 + Math.random() * 9000,
             )}`;
           const opnameDate = dto.opnameDate || now.toISOString().slice(0, 10);
 
-          activeHeader = await manager.save(
-            SasOpnameHeader,
-            manager.create(SasOpnameHeader, {
-              documentNo: docNo,
-              opnameDate,
-              docStatus: OPNAME_DOC_STATUS.DRAFT,
-              warehouseId,
-              locatorId,
-              firstSync: null,
-              lastSync: null,
-              hasStockDrift: false,
-              recheckedAt: null,
-              createdBy: userId,
-              updatedBy: userId,
-            }),
-          );
+          try {
+            activeHeader = await manager.save(
+              SasOpnameHeader,
+              manager.create(SasOpnameHeader, {
+                documentNo: docNo,
+                opnameDate,
+                docStatus: OPNAME_DOC_STATUS.DRAFT,
+                warehouseId,
+                locatorId,
+                firstSync: null,
+                lastSync: null,
+                hasStockDrift: false,
+                recheckedAt: null,
+                createdBy: actorUserId,
+                updatedBy: actorUserId,
+              }),
+            );
+          } catch (error) {
+            if (this.isUniqueViolation(error)) {
+              throw new ConflictException({
+                code: 'DOCUMENT_NO_ALREADY_EXISTS',
+                message: `Stock opname documentNo ${docNo} already exists`,
+              });
+            }
+            throw error;
+          }
         }
 
         finalHeaderId = activeHeader.id;
@@ -540,7 +643,7 @@ export class StockOpnameService {
             if (dto.reconcileNote) {
               existing.reconcileNote = dto.reconcileNote;
             }
-            existing.updatedBy = userId;
+            existing.updatedBy = actorUserId;
             toSave.push(existing);
           } else {
             toSave.push(
@@ -567,8 +670,8 @@ export class StockOpnameService {
                 reconcileNote: dto.reconcileNote ?? null,
                 stocktakeStarttime: input.stocktakeStarttime,
                 stocktakeEndtime: input.stocktakeEndtime,
-                createdBy: userId,
-                updatedBy: userId,
+                createdBy: actorUserId,
+                updatedBy: actorUserId,
               }),
             );
           }
@@ -581,14 +684,25 @@ export class StockOpnameService {
         activeHeader.recheckedAt = null;
         activeHeader.firstSync = activeHeader.firstSync ?? now;
         activeHeader.lastSync = now;
-        activeHeader.updatedBy = userId;
-        await manager.save(SasOpnameHeader, activeHeader);
+        activeHeader.updatedBy = actorUserId;
+
+        try {
+          await manager.save(SasOpnameHeader, activeHeader);
+        } catch (error) {
+          if (this.isUniqueViolation(error)) {
+            throw new ConflictException({
+              code: 'DOCUMENT_NO_ALREADY_EXISTS',
+              message: `Stock opname documentNo ${activeHeader.documentNo} already exists`,
+            });
+          }
+          throw error;
+        }
 
         return persistedLines;
       });
 
       if (targetStatus === OPNAME_DOC_STATUS.COMPLETED) {
-        await this.enqueueRecheckJob(finalHeaderId, userId);
+        await this.enqueueRecheckJob(finalHeaderId, actorUserId);
       }
 
       const updatedHeader = await this.headerRepo.findOne({
@@ -645,32 +759,37 @@ export class StockOpnameService {
   // RECHECK STOCK (MANUAL / PRE-CLOSE)
   // ============================================================
 
-  async recheckStock(headerId: string, userId?: number) {
+  async recheckStock(
+    headerId: string,
+    payloadUserId: string | undefined,
+    authUser?: InternalJwtPayload,
+  ) {
+    const actorUserId = await this.resolveActorUserId(authUser, payloadUserId);
     const header = await this.headerRepo.findOne({ where: { id: headerId } });
     if (!header) {
       throw new NotFoundException(`Stock opname document ${headerId} not found`);
     }
     this.assertDocumentEditable(header);
 
-    return this.executeRecheck(header, userId, false);
+    return this.executeRecheck(header, actorUserId, false);
   }
 
   // ============================================================
   // RECHECK COMPLETED STOCK (WORKER / QUEUE)
   // ============================================================
 
-  async recheckCompletedStock(headerId: string, userId?: number) {
+  async recheckCompletedStock(headerId: string, userId?: number | null) {
     const header = await this.headerRepo.findOne({ where: { id: headerId } });
     if (!header) {
       throw new NotFoundException(`Stock opname document ${headerId} not found`);
     }
 
-    return this.executeRecheck(header, userId, true);
+    return this.executeRecheck(header, userId ?? null, true);
   }
 
   private async executeRecheck(
     header: SasOpnameHeader,
-    userId: number | undefined,
+    userId: number | null,
     allowCompleted: boolean,
   ) {
     if (!allowCompleted) {
@@ -825,7 +944,7 @@ export class StockOpnameService {
     locatorUuid: string,
     mLocatorErpId: number,
     productErpIds: number[],
-  ): Promise<Map<number, number> > {
+  ): Promise<Map<number, number>> {
     const sortedIds = [...new Set(productErpIds)]
       .filter((id) => Number.isInteger(id) && id > 0)
       .sort((a, b) => a - b);

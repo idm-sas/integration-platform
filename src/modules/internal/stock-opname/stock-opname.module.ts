@@ -13,11 +13,17 @@ import { StockOpnameRecheckProcessor } from './stock-opname.recheck.processor';
 import { STOCK_OPNAME_QUEUE } from './stock-opname.queue';
 import { SasOpnameHeader } from '../../../database/entities/sas-opname-header.entity';
 import { SasOpnameLine } from '../../../database/entities/sas-opname-line.entity';
+import { SasUserAccount } from '../../../database/entities/sas-user-account.entity';
 import { IdempiereModule } from '../../../idempiere/idempiere.module';
+import { InternalAuthModule } from '../../internal-auth/internal-auth.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([SasOpnameHeader, SasOpnameLine]),
+    TypeOrmModule.forFeature([
+      SasOpnameHeader,
+      SasOpnameLine,
+      SasUserAccount,
+    ]),
     BullModule.registerQueue({
       name: STOCK_OPNAME_QUEUE,
       defaultJobOptions: {
@@ -27,6 +33,7 @@ import { IdempiereModule } from '../../../idempiere/idempiere.module';
         removeOnFail: 1000,
       },
     }),
+    InternalAuthModule,
     IdempiereModule,
   ],
   controllers: [StockOpnameController],
@@ -46,6 +53,12 @@ import { IdempiereModule } from '../../../idempiere/idempiere.module';
             config.get<string>('REDIS_PASSWORD')) ||
           undefined;
 
+        const redisDb = Number(
+          config.get<number>('redis.db') ??
+            config.get<number>('REDIS_DB') ??
+            0,
+        );
+
         return new Redis({
           host:
             config.get<string>('redis.host') ??
@@ -56,6 +69,7 @@ import { IdempiereModule } from '../../../idempiere/idempiere.module';
               config.get<number>('REDIS_PORT') ??
               6379,
           ),
+          db: Number.isFinite(redisDb) ? redisDb : 0,
           password: redisPassword,
           maxRetriesPerRequest: null,
         });
