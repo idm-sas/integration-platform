@@ -56,6 +56,11 @@ export class SubmitStockOpnameLinesDto {
   @IsUUID()
   opnameHeaderId?: string;
 
+  @ApiPropertyOptional({ format: 'uuid' })
+  @IsOptional()
+  @IsUUID()
+  organizationId?: string;
+
   @ApiPropertyOptional({ format: 'uuid', description: 'Wajib jika opnameHeaderId kosong' })
   @IsOptional()
   @IsUUID()

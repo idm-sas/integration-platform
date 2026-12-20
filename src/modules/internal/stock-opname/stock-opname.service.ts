@@ -140,6 +140,7 @@ export class StockOpnameService {
       documentNo: header.documentNo?.trim() ?? null,
       opnameDate: header.opnameDate,
       docStatus: header.docStatus.trim(),
+      organizationId: header.organizationId,
       warehouseId: header.warehouseId,
       locatorId: header.locatorId,
       firstSync: header.firstSync,
@@ -492,6 +493,7 @@ export class StockOpnameService {
       }
 
       const productIds = Array.from(dedupedLines.keys());
+      const organizationId = header?.organizationId ?? dto.organizationId!;
       const warehouseId = header?.warehouseId ?? dto.warehouseId!;
       const locatorId = header?.locatorId ?? dto.locatorId!;
       const requestedDocNo = dto.documentNo?.trim();
@@ -567,6 +569,7 @@ export class StockOpnameService {
                 documentNo: docNo,
                 opnameDate,
                 docStatus: OPNAME_DOC_STATUS.DRAFT,
+                organizationId,
                 warehouseId,
                 locatorId,
                 firstSync: null,
@@ -716,6 +719,8 @@ export class StockOpnameService {
             : 'Stock opname results saved successfully',
         data: {
           opnameHeaderId: finalHeaderId,
+          documentNo: updatedHeader?.documentNo?.trim() ?? null,
+          opnameDate: updatedHeader?.opnameDate ?? null,
           docStatus: updatedHeader?.docStatus.trim() ?? targetStatus,
           firstSync: updatedHeader?.firstSync ?? now,
           lastSync: updatedHeader?.lastSync ?? now,

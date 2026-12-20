@@ -40,6 +40,9 @@ export class OpnameHeaderItemDto {
   docStatus!: string;
 
   @ApiProperty()
+  organizationId!: string;
+  
+  @ApiProperty()
   warehouseId!: string;
 
   @ApiProperty()
@@ -153,6 +156,12 @@ export class StockOpnameDetailResponseDto {
 export class SubmitStockOpnameDataDto {
   @ApiProperty()
   opnameHeaderId!: string;
+
+  @ApiProperty()
+  documentNo!: string;
+
+  @ApiProperty()
+  opnameDate!: string;
 
   @ApiProperty()
   docStatus!: string;

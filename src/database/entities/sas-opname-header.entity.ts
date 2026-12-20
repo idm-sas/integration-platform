@@ -49,6 +49,9 @@ export class SasOpnameHeader {
   })
   docStatus: string;
 
+  @Column({ name: 'organization_id', type: 'uuid' })
+  organizationId: string;
+
   @Column({ name: 'warehouse_id', type: 'uuid' })
   warehouseId: string;
 
