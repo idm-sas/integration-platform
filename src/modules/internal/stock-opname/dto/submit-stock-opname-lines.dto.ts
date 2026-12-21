@@ -6,7 +6,6 @@ import {
   IsBoolean,
   IsDateString,
   IsEnum,
-  IsInt,
   IsISO8601,
   IsNumber,
   IsOptional,
@@ -48,6 +47,16 @@ export class SubmitStockOpnameLineItemDto {
   @IsOptional()
   @IsISO8601()
   stocktakeEndtime?: string | null;
+
+  @ApiPropertyOptional({ format: 'date-time', nullable: true })
+  @IsOptional()
+  @IsISO8601()
+  createdAt?: string | null;
+
+  @ApiPropertyOptional({ format: 'date-time', nullable: true })
+  @IsOptional()
+  @IsISO8601()
+  updatedAt?: string | null;
 }
 
 export class SubmitStockOpnameLinesDto {
@@ -118,6 +127,16 @@ export class SubmitStockOpnameLinesDto {
   @IsString()
   @MaxLength(128)
   idempotencyKey?: string;
+
+  @ApiPropertyOptional({ format: 'date-time', nullable: true })
+  @IsOptional()
+  @IsISO8601()
+  createdAt?: string | null;
+
+  @ApiPropertyOptional({ format: 'date-time', nullable: true })
+  @IsOptional()
+  @IsISO8601()
+  updatedAt?: string | null;
 
   @ApiProperty({ type: [SubmitStockOpnameLineItemDto] })
   @IsArray()

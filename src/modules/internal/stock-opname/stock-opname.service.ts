@@ -785,6 +785,8 @@ export class StockOpnameService {
                 recheckedAt: null,
                 createdBy: actorUserId,
                 updatedBy: actorUserId,
+                createdAt: dto.createdAt,
+                updatedAt: dto.updatedAt
               }),
             );
           } catch (error) {
@@ -882,6 +884,8 @@ export class StockOpnameService {
                 stocktakeEndtime: input.stocktakeEndtime,
                 createdBy: actorUserId,
                 updatedBy: actorUserId,
+                createdAt: dto.createdAt,
+                updatedAt: dto.updatedAt
               }),
             );
           }
