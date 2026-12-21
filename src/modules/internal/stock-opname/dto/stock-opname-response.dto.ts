@@ -113,6 +113,12 @@ export class OpnameLineItemDto {
   @ApiPropertyOptional({ nullable: true })
   reconcileNote!: string | null;
 
+  @ApiPropertyOptional({ format: 'date-time', nullable: true })
+  stocktakeStarttime?: string | null;
+
+  @ApiPropertyOptional({ format: 'date-time', nullable: true })
+  stocktakeEndtime?: string | null;
+
   @ApiProperty()
   createdAt!: Date;
 

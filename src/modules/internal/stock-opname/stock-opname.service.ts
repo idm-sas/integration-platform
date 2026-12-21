@@ -175,6 +175,8 @@ export class StockOpnameService {
       recheckStatus: line.recheckStatus.trim(),
       recheckedAt: line.recheckedAt,
       reconcileNote: line.reconcileNote ?? null,
+      stocktakeStarttime: line.stocktakeStarttime,
+      stocktakeEndtime: line.stocktakeEndtime,
       createdAt: line.createdAt,
       updatedAt: line.updatedAt,
     };
@@ -762,12 +764,10 @@ export class StockOpnameService {
             await this.assertDocumentNoAvailable(manager, requestedDocNo);
           }
 
+          const opnameDate = this.normalizeOpnameDate(dto.opnameDate, now);
           const docNo =
             requestedDocNo ||
-            `OPN-${now.toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(
-              1000 + Math.random() * 9000,
-            )}`;
-          const opnameDate = dto.opnameDate || now.toISOString().slice(0, 10);
+            (await this.generateNextDocumentNo(manager, opnameDate));
 
           try {
             activeHeader = await manager.save(
@@ -1279,5 +1279,66 @@ export class StockOpnameService {
     } finally {
       await this.releaseRedisLock(lockKey, lockToken);
     }
+  }
+
+  private normalizeOpnameDate(
+    opnameDate: string | Date | undefined,
+    fallbackNow: Date,
+  ): string {
+    if (!opnameDate) {
+      return fallbackNow.toISOString().slice(0, 10);
+    }
+
+    if (opnameDate instanceof Date) {
+      if (!Number.isFinite(opnameDate.getTime())) {
+        throw new BadRequestException('Invalid opnameDate');
+      }
+      return opnameDate.toISOString().slice(0, 10);
+    }
+
+    const trimmed = opnameDate.trim();
+    const match = /^(\d{4}-\d{2}-\d{2})/.exec(trimmed);
+    if (match) {
+      return match[1];
+    }
+
+    const parsed = new Date(trimmed);
+    if (!Number.isFinite(parsed.getTime())) {
+      throw new BadRequestException(`Invalid opnameDate: ${opnameDate}`);
+    }
+    return parsed.toISOString().slice(0, 10);
+  }
+
+  private async generateNextDocumentNo(
+    manager: EntityManager,
+    opnameDate: string,
+  ): Promise<string> {
+    const dateCompact = opnameDate.replace(/-/g, '');
+    const prefix = `OPN-${dateCompact}-`;
+
+    const rows = await manager.query<Array<{ documentno: string }>>(
+      `
+        SELECT TRIM(documentno) AS documentno
+        FROM sas.opname_headers
+        WHERE TRIM(documentno) LIKE $1
+        ORDER BY LENGTH(TRIM(documentno)) DESC, TRIM(documentno) DESC
+        LIMIT 50
+      `,
+      [`${prefix}%`],
+    );
+
+    let maxSeq = 0; // start dari 0002 (1 + 1)
+    for (const row of rows) {
+      const suffix = row.documentno?.slice(prefix.length) ?? '';
+      if (/^\d+$/.test(suffix)) {
+        const seq = Number.parseInt(suffix, 10);
+        if (seq > maxSeq) {
+          maxSeq = seq;
+        }
+      }
+    }
+
+    const nextSeq = String(maxSeq + 1).padStart(4, '0');
+    return `${prefix}${nextSeq}`;
   }
 }
