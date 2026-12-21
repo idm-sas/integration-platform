@@ -77,17 +77,18 @@ export class ProductService {
   private toDto(product: Product, includePrices: boolean) {
     return {
       id: product.id,
-      code: product.code,
-      name: product.name,
+      productId: product.code,
+      productName: product.name,
+      sapProductCode: product.partner_code,
       description: product.description ?? null,
-      uom: product.uom,
-      isActive: product.isActive,
-      categoryId: product.category?.id,
-      categoryName: product.category?.name,
-      group2: product.group2,
-      imageUrl: product.imageUrl,
-      partner_code: product.partner_code,
-      syncedAt: product.syncedAt,
+      unit: product.uom,
+      deactivated: product.isActive,
+      category: product.category?.id,
+      categoryERPId: product.category?.name,
+      category2: product.group2,
+      image: product.imageUrl,
+      createdAt: product.createdAt,
+      lastUpdateAt: product.syncedAt,
       ...(includePrices && {
         prices: (product.prices || []).map((pp) => ({
           priceListId: pp.priceListId,

@@ -1,601 +1,311 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { ConfigService } from '@nestjs/config';
-import { In, Repository } from 'typeorm';
+import { Brackets, Repository, SelectQueryBuilder } from 'typeorm';
 
 import { SUCCESS_MESSAGE } from '../../common/constants/http-status.constant';
 import { JwtPayload } from '../../auth/token.service';
-import { IdempiereService } from '../../idempiere/idempiere.service';
 
 import { SecondarySalesQueryDto } from './dto/secondary-sales-query.dto';
+import {
+  SecondarySalesInvoiceDto,
+  SecondarySalesLineDto,
+  SecondarySalesSnapshotResponseDto,
+} from './dto/secondary-sales-snapshot.dto';
 
-import { Product } from 'src/database/entities/product.entity';
+import { InvoiceHeader } from '../../database/entities/invoice-header.entity';
+import { InvoiceLine } from '../../database/entities/invoice-line.entity';
+import { EXCLUDED_PRODUCT_GROUPS } from '../../common/constants/product.constant';
+import { SECONDARY_DOCTYPE_EXPOSE } from '../../common/constants/doctype.constant';
 import { Salesman } from 'src/database/entities/salesman.entity';
+import { Retailer } from 'src/database/entities/retailers.entity';
+import { RetailerRules } from 'src/database/entities/retailer-rules.entity';
+
+type ResolvedInvoiceHeader = InvoiceHeader & {
+  replacementRetailer?: Retailer | null;
+  replacementSalesman?: Salesman | null;
+};
 
 @Injectable()
 export class SecondarySalesService {
-
-  private readonly logger =
-    new Logger(SecondarySalesService.name);
+  private readonly logger = new Logger(SecondarySalesService.name);
 
   constructor(
-    @InjectRepository(Product)
-    private readonly productRepo: Repository<Product>,
+    @InjectRepository(InvoiceHeader)
+    private readonly headerRepo: Repository<InvoiceHeader>,
 
-    @InjectRepository(Salesman)
-    private readonly salesmanRepo: Repository<Salesman>,
-
-    private readonly idempiereService: IdempiereService,
-
-    private readonly configService: ConfigService,
+    @InjectRepository(InvoiceLine)
+    private readonly lineRepo: Repository<InvoiceLine>,
   ) {}
+
+  // ─── Public Entry Point ───────────────────────────────────────────────────
 
   async getInvoices(
     query: SecondarySalesQueryDto,
     principal: JwtPayload,
-  ) {
-
-    const generatedAt =
-      new Date().toISOString();
+  ): Promise<SecondarySalesSnapshotResponseDto> {
+    const allowedCats = this.getAllowedCategories(principal.scopes);
+    const generatedAt = new Date().toISOString();
+    const page  = query.page  ?? 1;
+    const limit = query.limit ?? 20;
 
     this.logger.log(
-      'Loading secondary sales invoice...',
+      `Loading secondary sales invoices | principal: ${principal.sub} | ` +
+      `dateFrom=${query.dateFrom} dateTo=${query.dateTo} | ` +
+      `page=${page} limit=${limit}`,
     );
 
-    const invoices =
-      await this.loadInvoices(query);
+    const qb = this.buildQuery(query);
 
-    const paged =
-      this.paginate(
-        invoices,
-        query.page,
-        query.limit,
-      );
+    qb.orderBy('header.invoiceDate', 'DESC')
+      .addOrderBy('header.invoiceNo', 'DESC')
+      .skip((page - 1) * limit)
+      .take(limit);
+
+    const [headers, total] = await qb.getManyAndCount();
+
+    this.logger.log(`Invoices fetched: ${headers.length} / ${total}`);
+
+    // Ambil lines untuk semua header sekaligus (hindari N+1)
+    const headerIds = headers.map((h) => h.id);
+
+    const lineQb = this.lineRepo
+      .createQueryBuilder('line')
+      .innerJoinAndSelect('line.product', 'product');
+
+    if (headerIds.length > 0) {
+      lineQb.where('line.invoiceHeaderId IN (:...ids)', {
+        ids: headerIds,
+      });
+
+      if (EXCLUDED_PRODUCT_GROUPS.length > 0) {
+        lineQb.andWhere('product.group2 NOT IN (:...excludedGroups)', {
+          excludedGroups: EXCLUDED_PRODUCT_GROUPS,
+        });
+      }
+
+      // Filter kategori berdasarkan scope token.
+      // Asumsi: null = semua kategori, [] = tidak ada akses.
+      if (allowedCats !== null) {
+        if (allowedCats.length > 0) {
+          lineQb
+            .innerJoin('product.category', 'category')
+            .andWhere('LOWER(category.name) IN (:...cats)', {
+              cats: allowedCats.map((cat) => cat.toLowerCase()),
+            });
+        } else {
+          lineQb.andWhere('1 = 0');
+        }
+      }
+    }
+
+    const lines = headerIds.length > 0
+      ? await lineQb.getMany()
+      : [];
+
+    // Group lines by invoiceHeaderId
+    const linesByHeader = new Map<string, InvoiceLine[]>();
+    for (const line of lines) {
+      const arr = linesByHeader.get(line.invoiceHeaderId) ?? [];
+      arr.push(line);
+      linesByHeader.set(line.invoiceHeaderId, arr);
+    }
+
+    const data = headers.map((h) =>
+      this.toInvoiceDto(h, linesByHeader.get(h.id) ?? []),
+    );
 
     return {
-      message:
-        SUCCESS_MESSAGE.FETCH_LIST,
-
-      data:
-        paged.data,
-
+      message: SUCCESS_MESSAGE.FETCH_LIST,
+      data,
       meta: {
-        total:
-          paged.total,
-
-        page:
-          query.page,
-
-        limit:
-          query.limit,
-
-        totalPages:
-          paged.totalPages,
-
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
         generatedAt,
       },
     };
   }
 
-  private async loadInvoices(
+  // ─── Query Builder ────────────────────────────────────────────────────────
+  private buildQuery(
     query: SecondarySalesQueryDto,
-  ) {
+  ): SelectQueryBuilder<InvoiceHeader> {
+    const qb = this.headerRepo
+      .createQueryBuilder('header')
+      .innerJoinAndSelect('header.retailer', 'retailer')
+      .leftJoinAndSelect('header.salesman', 'salesman')
+      .innerJoinAndSelect('header.warehouse', 'warehouse')
 
-    /**
-     * ========================================================
-     * LOAD INVOICE FROM IDEMPIERE
-     * ========================================================
-     */
+      // Retailer utama untuk cabang replacement.
+      .leftJoinAndMapOne(
+        'header.replacementRetailer',
+        Retailer,
+        'replacement',
+        `
+          "replacement"."arcode" = "retailer"."arcode"
+          AND "replacement"."isMainArcode" = :mainArcode
+          AND "retailer"."isSyncToIntegration" = :syncDisabled
+          AND "retailer"."isBPReplacement" = :replacementEnabled
+        `,
+        {
+          mainArcode: true,
+          syncDisabled: false,
+          replacementEnabled: true,
+        },
+      )
 
-    const invoices =
-      await this.idempiereService.getSecondarySalesInvoices({
+      // Rule berdasarkan retailer utama dan organisasi invoice.
+      .leftJoin(
+        RetailerRules,
+        'retailerRule',
+        `
+          "retailerRule"."retailerId" = "replacement"."id"
+          AND "retailerRule"."orgTrx" = "header"."sellerErpId"
+        `,
+      )
+
+      // Salesman untuk cabang replacement.
+      .leftJoinAndMapOne(
+        'header.replacementSalesman',
+        Salesman,
+        'replacementSalesman',
+        'replacementSalesman.id = retailerRule.salesmanId',
+      )
+
+      .where('header.invoiceDate >= :dateFrom', {
         dateFrom: query.dateFrom,
+      })
+      .andWhere('header.invoiceDate <= :dateTo', {
         dateTo: query.dateTo,
-        salesman: query.salesman,
+      })
+      .andWhere('"header"."issotrx" = :isSoTrx', {
+        isSoTrx: true,
+      })
+      .andWhere('retailer.arcode IS NOT NULL')
+      .andWhere("TRIM(retailer.arcode) <> ''")
+      .andWhere(
+        new Brackets((conditions) => {
+          conditions
+            .where(
+              new Brackets((normal) => {
+                normal
+                  .where('"retailer"."isSyncToIntegration" = :syncEnabled')
+                  .andWhere('"retailer"."isBPReplacement" = :replacementDisabled');
+                  // .andWhere('"salesman"."bpGroup" = :bpGroup');
+              }),
+            )
+            .orWhere(
+              new Brackets((replacement) => {
+                replacement
+                  .where('"retailer"."isSyncToIntegration" = :syncDisabled')
+                  .andWhere('"retailer"."isBPReplacement" = :replacementEnabled')
+                  .andWhere('"replacement"."id" IS NOT NULL')
+                  .andWhere('"replacement"."isMainArcode" IS TRUE');
+              }),
+            );
+        }),
+      )
+      .setParameters({
+        syncEnabled: true,
+        syncDisabled: false,
+        replacementEnabled: true,
+        replacementDisabled: false,
+        // bpGroup: 'SALES SIGNIFY',
       });
 
-    this.logger.log(
-      `Invoice loaded : ${invoices.length}`,
-    );
+    if (SECONDARY_DOCTYPE_EXPOSE.length > 0) {
+      qb.andWhere('header.c_doctype_id IN (:...secondaryDocTypes)', {
+        secondaryDocTypes: SECONDARY_DOCTYPE_EXPOSE,
+      });
+    } else {
+      qb.andWhere('1 = 0');
+    }
 
+    return qb;
+  }
 
-    /**
-     * ========================================================
-     * PRODUCT MAPPING
-     * ========================================================
-     *
-     * Ambil seluruh Product ID dari seluruh invoice.
-     *
-     * Tidak query product per invoice.
-     */
+  // ─── Mapper ke DTO ────────────────────────────────────────────────────────
+  private toInvoiceDto(
+    header: ResolvedInvoiceHeader,
+    lines: InvoiceLine[],
+  ): SecondarySalesInvoiceDto {
+    const isReplacement = header.replacementRetailer != null;
 
-    const productIds = [
-      ...new Set(
-        invoices
-          .flatMap(
-            invoice =>
-              invoice.c_invoiceline ?? [],
-          )
-          .map(line =>
-            line.M_Product_ID?.id != null
-              ? Number(line.M_Product_ID.id)
-              : null,
-          )
-          .filter(
-            (id): id is number =>
-              id !== null &&
-              !Number.isNaN(id),
-          ),
+    const retailer = isReplacement
+      ? header.replacementRetailer
+      : header.retailer;
+
+    const salesman = isReplacement
+      ? header.replacementSalesman
+      : header.salesman;
+
+    return new SecondarySalesInvoiceDto({
+      // Identitas
+      sellerErpId: header.sellerErpId,
+      sellerName: header.organization,
+      orderNo: header.orderNo,
+      invoiceDate: header.invoiceDate,
+      invoiceNo: header.invoiceNo,
+      warehouseErpId: header.organization ?? null,
+      status: header.status,
+
+      // Nilai invoice
+      totalGrossValue: Number(header.totalGrossValue),
+      totalCashDiscountValue: Number(header.totalCashDiscountValue),
+      totalDiscount: Number(header.totalDiscount),
+      totalNetValue: Number(header.totalNetValue),
+      taxPercent: Number(header.taxPercent),
+      taxValue: Number(header.taxValue),
+      totalValue: Number(header.totalValue),
+      totalQuantity: lines.reduce(
+        (sum, line) => sum + Number(line.invoicedQuantity),
+        0,
       ),
-    ];
 
-    this.logger.log(
-      `Product IDs found : ${productIds.length}`,
-    );
-
-
-    /**
-     * Query Product hanya 1x
-     */
-
-    const products =
-      productIds.length > 0
-        ? await this.productRepo.find({
-            where: {
-              idempiereId:
-                In(productIds),
-            },
-          })
-        : [];
-
-
-    /**
-     * Buat Map:
-     *
-     * iDempiere Product ID
-     *        ↓
-     * Product entity
-     */
-
-    const productMap =
-      new Map(
-        products.map(product => [
-          Number(product.idempiereId),
-          product,
-        ]),
-      );
-
-    this.logger.log(
-      `Products mapped : ${products.length}`,
-    );
-
-
-    /**
-     * ========================================================
-     * SALESMAN MAPPING
-     * ========================================================
-     *
-     * Ambil seluruh SalesRep ID dari invoice.
-     */
-
-    const salesmanIds = [
-      ...new Set(
-        invoices
-          .map(invoice =>
-            invoice.SalesRep_ID.C_BPartner_ID?.id != null
-              ? Number(
-                  invoice.SalesRep_ID.C_BPartner_ID?.id
-                )
-              : null,
-          )
-          .filter(
-            (id): id is number =>
-              id !== null &&
-              !Number.isNaN(id),
-          ),
-      ),
-    ];
-
-    this.logger.log(
-      `Salesman IDs found : ${salesmanIds.length}`,
-    );
-
-
-    /**
-     * Query Salesman hanya 1x
-     */
-
-    const salesmen =
-      salesmanIds.length > 0
-        ? await this.salesmanRepo.find({
-            where: {
-              idempiereId:
-                In(salesmanIds),
-            },
-          })
-        : [];
-
-
-    /**
-     * Buat Map:
-     *
-     * iDempiere SalesRep ID
-     *        ↓
-     * Salesman entity
-     */
-
-    const salesmanMap =
-      new Map(
-        salesmen.map(salesman => [
-          Number(
-            salesman.idempiereId,
-          ),
-          salesman,
-        ]),
-      );
-
-    this.logger.log(
-      `Salesmen mapped : ${salesmen.length}`,
-    );
-
-
-    /**
-     * ========================================================
-     * MAP INVOICE
-     * ========================================================
-     */
-
-    return invoices.map(invoice => {
-
-      const lines =
-        invoice.c_invoiceline ?? [];
-
-
-      /**
-       * ------------------------------------------------------
-       * SALESMAN
-       * ------------------------------------------------------
-       */
-
-      const salesmanErpId =
-        invoice.SalesRep_ID.C_BPartner_ID?.id != null
-          ? Number(
-              invoice.SalesRep_ID.C_BPartner_ID?.id,
-            )
-          : null;
-
-      const salesman =
-        salesmanErpId !== null
-          ? salesmanMap.get(
-              salesmanErpId,
-            )
-          : undefined;
-
-
-      /**
-       * ------------------------------------------------------
-       * INVOICE
-       * ------------------------------------------------------
-       */
-
-      return {
-
-        sellerErpId:
-          invoice.AD_OrgTrx_ID?.identifier ??
-          null,
-
-        sellerName:
-          invoice.AD_OrgTrx_ID?.identifier ??
-          null,
-
-        orderNo:
-          invoice.C_Order_ID?.DocumentNo ??
-          null,
-
-        warehouseErpId:
-          invoice.C_Order_ID
-            ?.M_Warehouse_ID
-            ?.identifier ??
-          null,
-
-        invoiceDate:
-          invoice.DateInvoiced ??
-          null,
-
-        invoiceNo:
-          invoice.DocumentNo ??
-          null,
-
-        totalGrossValue:
-          Number(
-            invoice.GrandTotal,
-          ),
-
-        status:
-          invoice.DocStatus?.id ??
-          null,
-
-        totalDiscount:
-          lines.reduce(
-            (sum, line) =>
-              sum +
-              (
-                (
-                  Number(
-                    line.PriceList,
-                  ) -
-                  Number(
-                    line.PriceActual,
-                  )
-                ) *
-                Number(
-                  line.QtyInvoiced,
-                )
-              ),
-            0,
-          ),
-
-        totalNetValue:
-          Number(
-            invoice.TotalLines,
-          ),
-
-        taxPercent:
-          0,
-
-        taxValue:
-          lines.reduce(
-            (sum, line) =>
-              sum +
-              Number(
-                line.TaxAmt ?? 0,
-              ),
-            0,
-          ),
-
-        totalValue:
-          Number(
-            invoice.GrandTotal,
-          ),
-
-        totalQuantity:
-          lines.reduce(
-            (sum, line) =>
-              sum +
-              Number(
-                line.QtyInvoiced,
-              ),
-            0,
-          ),
-
-        remark:
-          invoice.Description ??
-          null,
-
-
-        /**
-         * ----------------------------------------------------
-         * SALESMAN
-         * ----------------------------------------------------
-         *
-         * ID internal database
-         */
-
-        esmErpId: 
-          salesman?.id ??
-          null,
-
-        esmName: 
-          salesman?.name ??
-          null,
-
-
-        /**
-         * ----------------------------------------------------
-         * RETAILER
-         * ----------------------------------------------------
-         */
-
-        retailerErpId:
-          invoice.C_BPartner_ID
-            ?.Value ??
-          null,
-
-        retailerName:
-          invoice.C_BPartner_ID
-            ?.Name ??
-          null,
-
-
-        /**
-         * ----------------------------------------------------
-         * INVOICE LINES
-         * ----------------------------------------------------
-         *
-         * Hanya tampilkan line apabila:
-         *
-         * 1. M_Product_ID tersedia
-         * 2. Product ditemukan di database
-         */
-
-        lines:
-          lines
-            .filter(line => {
-
-              const productErpId =
-                line.M_Product_ID?.id !=
-                null
-                  ? Number(
-                      line.M_Product_ID.id,
-                    )
-                  : null;
-
-              return (
-                productErpId !== null &&
-                !Number.isNaN(
-                  productErpId,
-                ) &&
-                productMap.has(
-                  productErpId,
-                )
-              );
-            })
-
-            .map(line => {
-
-              const productErpId =
-                Number(
-                  line.M_Product_ID!.id,
-                );
-
-              const product =
-                productMap.get(
-                  productErpId,
-                )!;
-
-              return {
-
-                /**
-                 * ID internal Product
-                 */
-
-                productId:
-                  product.code,
-
-                /**
-                 * Nama Product dari database
-                 */
-
-                productName:
-                  product.name ??
-                  null,
-
-                /**
-                 * SAP Product Code
-                 */
-
-                SAPProductCode:
-                  product.partner_code ??
-                  null,
-
-
-                /**
-                 * Value
-                 */
-
-                grossValue:
-                  Number(
-                    line.PriceList,
-                  ) *
-                  Number(
-                    line.QtyInvoiced,
-                  ),
-
-                netValue:
-                  Number(
-                    line.PriceActual,
-                  ) *
-                  Number(
-                    line.QtyInvoiced,
-                  ),
-
-                price:
-                  Number(
-                    line.PriceActual,
-                  ),
-
-                totalValue:
-                  Number(
-                    line.LineNetAmt,
-                  ),
-
-
-                /**
-                 * Discount
-                 */
-
-                discount1Code:
-                  line.C_OrderLine_ID
-                    ?.SAS_DiscountList_ID
-                    ?.identifier ??
-                  null,
-
-                discount1Percent:
-                  line.C_OrderLine_ID
-                    ?.Discount ??
-                  0,
-
-
-                /**
-                 * Free quantity
-                 */
-
-                freeQty:
-                  Number(
-                    line.PriceActual,
-                  ) === 0
-                    ? Number(
-                        line.QtyInvoiced,
-                      )
-                    : 0,
-
-
-                /**
-                 * Quantity
-                 */
-
-                invoicedQuantity:
-                  Number(
-                    line.QtyInvoiced,
-                  ),
-
-
-                /**
-                 * UOM
-                 */
-
-                uom:
-                  line.C_UOM_ID
-                    ?.identifier ??
-                  null,
-              };
-            }),
-      };
+      remark: null,
+
+      // Salesman sesuai cabang normal / replacement.
+      esmErpId: salesman?.id ?? '',
+      esmName: salesman?.name ?? '',
+
+      // Retailer sesuai cabang normal / replacement.
+      retailerErpId: retailer?.value ?? '',
+      retailerName: retailer?.name ?? '',
+      createdAt: header.createdAt,
+      updatedAt: header.updatedAt,
+      lines: lines.map((line) => this.toLineDto(line)),
     });
   }
 
+  private toLineDto(line: InvoiceLine): SecondarySalesLineDto {
+    return new SecondarySalesLineDto({
+      productErpId:     line.product?.code         ?? '',
+      productName:      line.product?.name         ?? '',
+      sapProductCode:   line.product?.partner_code ?? '',
 
-  /**
-   * ==========================================================
-   * PAGINATION
-   * ==========================================================
-   */
+      grossValue:       Number(line.grossValue),
+      netValue:         Number(line.netValue),
+      price:            Number(line.price),
+      totalValue:       Number(line.netValue),
 
-  private paginate<T>(
-    data: T[],
-    page: number,
-    limit: number,
-  ) {
+      discount1Code:    line.discount1Code,
+      discount1Percent: Number(line.discount1Percent),
 
-    const total =
-      data.length;
+      freeQty:          Number(line.freeQty),
+      invoicedQuantity: Number(line.invoicedQuantity),
+      uom:              line.uom,
+    });
+  }
 
-    const totalPages =
-      Math.ceil(
-        total / limit,
-      );
+  private getAllowedCategories(scopes: string[]): string[] | null {
+    if (scopes.includes('product:read:*')) return null;
 
-    return {
-
-      data:
-        data.slice(
-          (page - 1) * limit,
-          page * limit,
-        ),
-
-      total,
-
-      totalPages,
-    };
+    const allowed: string[] = [];
+    for (const scope of scopes) {
+      const match = scope.match(/^product:read:(.+)$/);
+      if (match) allowed.push(match[1].toLowerCase());
+    }
+    return allowed;
   }
 }

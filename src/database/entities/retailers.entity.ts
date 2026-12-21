@@ -1,7 +1,16 @@
 import {
   Entity, PrimaryGeneratedColumn, Column,
   CreateDateColumn, UpdateDateColumn,
+  OneToMany,
+  Unique
 } from 'typeorm';
+import { RetailerRules } from './retailer-rules.entity';
+
+@Entity('retailers')
+@Unique('UQ_retailers_bp_location', [
+  'idempiereId',
+  'locationIdempiereId',
+])
 
 @Entity('retailers')
 export class Retailer {
@@ -9,11 +18,11 @@ export class Retailer {
   id: string;
 
   /** C_BPartner.C_BPartner_ID dari iDempiere */
-  @Column({ unique: true })
+  @Column({ type: 'integer', unique: true })
   idempiereId: number;
 
   /** C_BPartner.Value */
-  @Column({ unique: true })
+  @Column({ nullable: true })
   value: string;
 
   /** C_BPartner.Name */
@@ -62,11 +71,17 @@ export class Retailer {
   @Column({ nullable: true })
   arcode: string;
 
+  @Column({ type: 'boolean', default: false })
+  isVendor: boolean;
+
   @Column({ default: true })
   isCustomer: boolean;
 
   @Column({ default: true })
   isActive: boolean;
+
+  @OneToMany(() => RetailerRules, (rr) => rr.retailer)
+  rules: RetailerRules[];
 
   @Column({ nullable: true })
   syncedAt: Date;
@@ -76,4 +91,25 @@ export class Retailer {
 
   @UpdateDateColumn()
   updatedAt: Date;
+
+  @Column({ default: false })
+  isSyncToIntegration: boolean;
+
+  @Column({ type: 'integer', nullable: true })
+  locationIdempiereId: number | null;
+
+  @Column({ type: 'boolean', default: false })
+  isLocationActive: boolean;
+
+  @Column({ default: false })
+  isShipTo: boolean;
+
+  @Column({ default: false })
+  isBillTo: boolean;
+
+  @Column({ default: false })
+  isMainArcode: boolean;
+
+  @Column({ default: false })
+  isBPReplacement: boolean;
 }

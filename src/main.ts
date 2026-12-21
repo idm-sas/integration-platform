@@ -2,7 +2,7 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
-import * as compression from 'compression';
+import compression from 'compression';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import { ResponseTransformInterceptor } from './common/interceptors/response-transform.interceptor';
@@ -13,9 +13,25 @@ import { SalesmanModule } from './modules/salesman/salesman.module';
 import { RetailerModule } from './modules/retailer/retailer.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
 import { SecondarySalesModule } from './modules/secondary-sales/secondary-sales.module';
+import { StockAdjustmentsModule } from './modules/stock-adjustments/stock-adjustments.module';
+import { StockTransfersModule } from './modules/stock-transfers/stock-transfers.module';
+import { PrimaryInvoicesModule } from './modules/primary-invoices/primary-invoices.module';
+import { InternalAuthModule } from './modules/internal-auth/internal-auth.module';
+import { OrganizationModule } from './modules/internal/organization/organization.module';
+import { WarehouseModule } from './modules/internal/warehouse/warehouse.module';
+import { SasProductCategoryModule } from './modules/internal/product-category/product-category.module';
+import { SasProductModule } from './modules/internal/product/product.module';
+import { InventorySnapshotModule } from './modules/internal/inventory-snapshot/inventory-snapshot.module';
+import { StockOpnameModule } from './modules/internal/stock-opname/stock-opname.module';
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
+
+  const EXTERNAL_MODULES = [
+    AuthModule, ProductModule, SalesmanModule, RetailerModule, InventoryModule,
+    SecondarySalesModule, StockAdjustmentsModule, StockTransfersModule, PrimaryInvoicesModule,
+  ];
+  const INTERNAL_MODULES = [InternalAuthModule, OrganizationModule, WarehouseModule, SasProductCategoryModule, SasProductModule, InventorySnapshotModule, StockOpnameModule];
 
   const app = await NestFactory.create(AppModule, {
     bufferLogs: true,
@@ -25,6 +41,9 @@ async function bootstrap() {
   // app.useLogger(app.get(PinoLogger));
 
   const config = app.get(ConfigService);
+
+  // Preserve Express 4 query parsing behavior after upgrading to Express 5.
+  app.getHttpAdapter().getInstance().set('query parser', 'extended');
 
   // Security
   app.use(helmet());
@@ -49,61 +68,61 @@ async function bootstrap() {
 
   // Swagger (hanya di non-production)
   if (config.get('app.env') !== 'production') {
-    const swaggerConfig = new DocumentBuilder()
+    // ── Eksternal (principal / third party) ──────────────────────────
+    const externalConfig = new DocumentBuilder()
       .setTitle('SAS iDempiere Integration API')
-      .setDescription(`
-      The iDempiere Integration API provides a secure interface for integrating external applications with our Enterprise Resource Planning (ERP) system.
-
-      This API enables authorized partners and internal systems to access business data and services through standardized REST endpoints.
-
-      ## Authentication
-
-      All protected endpoints require **Bearer Token** authentication.
-
-      ### Getting Started
-
-      1. Request an access token using **POST /auth/token** with your assigned \`client_id\` and \`client_secret\`.
-      2. Include the access token in every request using the following header:
-
-        \`Authorization: Bearer <access_token>\`
-
-      3. The token remains valid for the duration specified by \`expires_in\`. Once expired, request a new token.
-
-      ## Access Control
-
-      - Access permissions are assigned per client.
-      - Each client can only access the resources that have been authorized.
-      - Requests with invalid or expired tokens will return **401 Unauthorized**.
-
-      ## Development Environment
-
-      Sample client credentials are available after executing the database seed for development and testing purposes.
-      `)
+      .setDescription(/* deskripsi yang sudah ada */ '...')
       .setVersion('1.0.0')
       .addBearerAuth(
-        {
-          type: 'http',
-          scheme: 'bearer',
-          bearerFormat: 'JWT',
-          description: 'Enter a valid access token.',
-        },
+        { type: 'http', scheme: 'bearer', bearerFormat: 'JWT', description: 'Access token dari POST /auth/token' },
         'Bearer',
       )
       .build();
 
-    const document = SwaggerModule.createDocument(app, swaggerConfig, {
-      // Hanya include module yang relevan untuk principal
-      include: [AuthModule, ProductModule, SalesmanModule, RetailerModule, InventoryModule, SecondarySalesModule],
-      extraModels: [],
-    });
+    SwaggerModule.setup(
+      'docs',
+      app,
+      SwaggerModule.createDocument(app, externalConfig, { include: EXTERNAL_MODULES }),
+      {
+        swaggerOptions: {
+          defaultModelsExpandDepth: -1,
+          persistAuthorization: true,
+        },
+        customSiteTitle: 'API Docs',
+      }
+    );
 
-    SwaggerModule.setup('docs', app, document, {
-      swaggerOptions: {
-        persistAuthorization: true,
-      },
-    });
+    // ── Internal (aplikasi internal perusahaan) ──────────────────────
+    const internalConfig = new DocumentBuilder()
+      .setTitle('SAS Internal App API')
+      .setDescription(
+        'API untuk aplikasi internal. Login memakai akun iDempiere.\n\n' +
+        '1. `POST /internal/auth/login` → dapat `accessToken` dan `refreshToken`\n' +
+        '2. Kirim `Authorization: Bearer <accessToken>`\n' +
+        '3. Saat 401, tukar `refreshToken` lewat `POST /internal/auth/refresh`',
+      )
+      .setVersion('1.0.0')
+      .addBearerAuth(
+        { type: 'http', scheme: 'bearer', bearerFormat: 'JWT', description: 'Access token dari POST /internal/auth/login' },
+        'InternalBearer',
+      )
+      .build();
 
-    logger.log(`Swagger Documentation: http://localhost:${config.get('app.port')}/docs`);
+    SwaggerModule.setup(
+      'docs-internal',
+      app,
+      SwaggerModule.createDocument(app, internalConfig, { include: INTERNAL_MODULES }),
+      {
+        swaggerOptions: {
+          defaultModelsExpandDepth: -1,
+          persistAuthorization: true,
+        },
+        customSiteTitle: 'Internal API Docs',
+      }
+    );
+
+    logger.log(`Swagger external: http://localhost:${config.get('app.port')}/docs`);
+    logger.log(`Swagger internal: http://localhost:${config.get('app.port')}/docs-internal`);
   }
 
   const port = config.get<number>('app.port') || 3000;
