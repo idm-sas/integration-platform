@@ -1318,7 +1318,7 @@ export class StockOpnameService {
     opnameDate: string,
   ): Promise<string> {
     const dateCompact = opnameDate.replace(/-/g, '');
-    const prefix = `OPN-${dateCompact}-`;
+    const prefix = `STK-${dateCompact}-`;
 
     const rows = await manager.query<Array<{ documentno: string }>>(
       `
